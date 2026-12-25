@@ -23,9 +23,9 @@ let package = Package(
     name: "OversizeServices",
     defaultLocalization: "en",
     platforms: [
-        .iOS(.v15),
-        .macOS(.v12),
-        .tvOS(.v15),
+        .iOS("15.2"),
+        .macOS("12.1"),
+        .tvOS("15.2"),
         .watchOS(.v9),
     ],
     products: [
