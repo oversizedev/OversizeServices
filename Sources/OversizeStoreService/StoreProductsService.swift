@@ -29,7 +29,7 @@ public actor StoreProductsService {
         switch productIdentifiers {
         case let .success(identifiers):
             let result = await storeKitService.requestProducts(productIds: identifiers)
-            if case let .success(products) = result, products.autoRenewable.isEmpty, products.nonConsumable.isEmpty {
+            if case let .success(products) = result, products.isEmpty {
                 return .failure(StoreConfiguration.noProductsError)
             }
             return result
@@ -58,6 +58,14 @@ public actor StoreProductsService {
 }
 
 public extension StoreKitProducts {
+    var isEmpty: Bool {
+        consumable.isEmpty && nonConsumable.isEmpty && autoRenewable.isEmpty && nonRenewable.isEmpty
+    }
+
+    var hasPremiumProducts: Bool {
+        !autoRenewable.isEmpty || !nonConsumable.isEmpty
+    }
+
     var hasOffer: Bool {
         autoRenewable.contains(where: \.isOffer) || nonConsumable.contains(where: \.isOffer)
     }

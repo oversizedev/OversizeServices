@@ -9,7 +9,7 @@ import OversizeServices
 
 public enum StoreConfiguration {
     public static let storeUnavailableError = CustomError(title: "Purchases are not available in this app")
-    static let noProductsError = CustomError(title: "No products available")
+    public static let noProductsError = CustomError(title: "No products available")
 
     @MainActor
     public static var isStoreAvailable: Bool {
