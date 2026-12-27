@@ -14,4 +14,8 @@ public extension Container {
     var storeKitService: Factory<StoreKitService> {
         self { StoreKitService() }
     }
+
+    var storeProductsService: Factory<StoreProductsService> {
+        self { StoreProductsService() }
+    }
 }
