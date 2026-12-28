@@ -7,12 +7,14 @@ import PackageDescription
 let remoteDependencies: [PackageDescription.Package.Dependency] = [
     .package(url: "https://github.com/oversizedev/OversizeCore.git", .upToNextMajor(from: "1.3.0")),
     .package(url: "https://github.com/oversizedev/OversizeLocalizable.git", .upToNextMajor(from: "1.5.0")),
+    .package(url: "https://github.com/oversizedev/OversizeNetwork.git", .upToNextMajor(from: "1.9.1")),
     .package(url: "https://github.com/hmlongco/Factory.git", .upToNextMajor(from: "3.0.2")),
 ]
 
 let localDependencies: [PackageDescription.Package.Dependency] = [
     .package(name: "OversizeCore", path: "../OversizeCore"),
     .package(name: "OversizeLocalizable", path: "../OversizeLocalizable"),
+    .package(name: "OversizeNetwork", path: "../OversizeNetwork"),
     .package(url: "https://github.com/hmlongco/Factory.git", .upToNextMajor(from: "3.0.2")),
 ]
 
@@ -98,6 +100,7 @@ let package = Package(
             dependencies: [
                 "OversizeServices",
                 .product(name: "OversizeCore", package: "OversizeCore"),
+                .product(name: "OversizeNetwork", package: "OversizeNetwork"),
                 .product(name: "FactoryKit", package: "Factory"),
             ],
         ),
@@ -193,6 +196,7 @@ let package = Package(
             name: "OversizeStoreServiceTests",
             dependencies: [
                 "OversizeStoreService",
+                .product(name: "OversizeNetwork", package: "OversizeNetwork"),
                 .product(name: "FactoryKit", package: "Factory"),
                 .product(name: "FactoryTesting", package: "Factory"),
             ],
