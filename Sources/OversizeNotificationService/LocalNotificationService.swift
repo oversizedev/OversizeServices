@@ -20,13 +20,24 @@ public protocol LocalNotificationServiceProtocol: Sendable {
 
 public final class LocalNotificationService: NSObject, @unchecked Sendable {
     let notificationCenter = UNUserNotificationCenter.current()
-    var isGranted = false
-    var pendingRequests: [UNNotificationRequest] = []
+    private let lock = NSLock()
+    private var storedIsGranted = false
+    private var storedPendingRequests: [UNNotificationRequest] = []
     @AppStorage("SettingsStore.SilentNotificationSetting") var silentNotificationSetting: Bool = false
 
     override public init() {
         super.init()
         notificationCenter.delegate = self
+    }
+
+    var isGranted: Bool {
+        get { lock.withLock { storedIsGranted } }
+        set { lock.withLock { storedIsGranted = newValue } }
+    }
+
+    var pendingRequests: [UNNotificationRequest] {
+        get { lock.withLock { storedPendingRequests } }
+        set { lock.withLock { storedPendingRequests = newValue } }
     }
 }
 
@@ -142,21 +153,22 @@ extension LocalNotificationService: LocalNotificationServiceProtocol {
     }
 
     public func fetchPendingIds() async -> [String] {
-        pendingRequests = await notificationCenter.pendingNotificationRequests()
-        return pendingRequests.compactMap { $0.identifier }
+        let requests = await notificationCenter.pendingNotificationRequests()
+        pendingRequests = requests
+        return requests.map(\.identifier)
     }
 
     public func removeRequest(withIdentifier identifier: String) {
         notificationCenter.removePendingNotificationRequests(withIdentifiers: [identifier])
-        if let index = pendingRequests.firstIndex(where: { $0.identifier == identifier }) {
-            pendingRequests.remove(at: index)
+        lock.withLock {
+            storedPendingRequests.removeAll { $0.identifier == identifier }
         }
     }
 
     public func removeAllRequests(ignoreNotifications: [String] = []) {
         if ignoreNotifications.isEmpty {
             notificationCenter.removeAllPendingNotificationRequests()
-            pendingRequests.removeAll()
+            pendingRequests = []
         } else {
             for request in pendingRequests {
                 if !(ignoreNotifications.contains(request.identifier)) {
