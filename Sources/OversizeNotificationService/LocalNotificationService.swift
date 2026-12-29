@@ -180,21 +180,26 @@ extension LocalNotificationService: LocalNotificationServiceProtocol {
 }
 
 extension LocalNotificationService: UNUserNotificationCenterDelegate {
-    public func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification) async -> UNNotificationPresentationOptions {
-        await fetchPendingRequests()
-        if !silentNotificationSetting {
-            return [.sound, .banner]
-        } else {
-            return [.banner]
-        }
+    public func userNotificationCenter(
+        _: UNUserNotificationCenter,
+        willPresent _: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void,
+    ) {
+        Task { await fetchPendingRequests() }
+        completionHandler(silentNotificationSetting ? [.banner] : [.sound, .banner])
     }
 
-    public func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    public func userNotificationCenter(
+        _: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void,
+    ) {
         NotificationCenter.default.post(
             name: Notification.Name("Deeplink"),
             object: nil,
             userInfo: response.notification.request.content.userInfo,
         )
+        completionHandler()
     }
 }
 #endif
