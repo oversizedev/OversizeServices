@@ -3,14 +3,13 @@
 // LocalNotificationService.swift
 //
 
+import Foundation
 import OversizeCore
-import SwiftUI
 @preconcurrency import UserNotifications
 
 #if !os(tvOS)
 public protocol LocalNotificationServiceProtocol: Sendable {
     func requestAuthorization() async throws
-    func fetchCurrentSettings() async
     func schedule(localNotification: LocalNotification) async
     func scheduleNotification(id: UUID, title: String, body: String, timeInterval: Double, repeatNotification: Bool, scheduleType: LocalNotification.ScheduleType, dateComponents: DateComponents) async
     func fetchPendingIds() async -> [String]
@@ -18,11 +17,14 @@ public protocol LocalNotificationServiceProtocol: Sendable {
     func requestAccess() async -> Result<Bool, Error>
 }
 
-public final class LocalNotificationService: NSObject, @unchecked Sendable {
-    let notificationCenter = UNUserNotificationCenter.current()
-    var isGranted = false
-    var pendingRequests: [UNNotificationRequest] = []
-    @AppStorage("SettingsStore.SilentNotificationSetting") var silentNotificationSetting: Bool = false
+public final class LocalNotificationService: NSObject, Sendable {
+    private static let silentNotificationKey = "SettingsStore.SilentNotificationSetting"
+
+    private let notificationCenter = UNUserNotificationCenter.current()
+
+    private var isSilent: Bool {
+        UserDefaults.standard.bool(forKey: Self.silentNotificationKey)
+    }
 
     override public init() {
         super.init()
@@ -34,12 +36,6 @@ extension LocalNotificationService: LocalNotificationServiceProtocol {
     @MainActor
     public func requestAuthorization() async throws {
         try await notificationCenter.requestAuthorization(options: [.sound, .badge, .alert])
-        await fetchCurrentSettings()
-    }
-
-    public func fetchCurrentSettings() async {
-        let currentSettings = await notificationCenter.notificationSettings()
-        isGranted = (currentSettings.authorizationStatus == .authorized)
     }
 
     public func requestAccess() async -> Result<Bool, Error> {
@@ -116,7 +112,7 @@ extension LocalNotificationService: LocalNotificationServiceProtocol {
             content.userInfo = userInfo
         }
 
-        if !silentNotificationSetting {
+        if !isSilent {
             content.sound = .default
         }
 
@@ -134,55 +130,46 @@ extension LocalNotificationService: LocalNotificationServiceProtocol {
             let request = UNNotificationRequest(identifier: localNotification.id.uuidString, content: content, trigger: trigger)
             try? await notificationCenter.add(request)
         }
-        await fetchPendingRequests()
-    }
-
-    public func fetchPendingRequests() async {
-        pendingRequests = await notificationCenter.pendingNotificationRequests()
     }
 
     public func fetchPendingIds() async -> [String] {
-        pendingRequests = await notificationCenter.pendingNotificationRequests()
-        return pendingRequests.compactMap { $0.identifier }
+        await notificationCenter.pendingNotificationRequests().map(\.identifier)
     }
 
     public func removeRequest(withIdentifier identifier: String) {
         notificationCenter.removePendingNotificationRequests(withIdentifiers: [identifier])
-        if let index = pendingRequests.firstIndex(where: { $0.identifier == identifier }) {
-            pendingRequests.remove(at: index)
-        }
     }
 
-    public func removeAllRequests(ignoreNotifications: [String] = []) {
-        if ignoreNotifications.isEmpty {
+    public func removeAllRequests(ignoreNotifications: [String] = []) async {
+        guard !ignoreNotifications.isEmpty else {
             notificationCenter.removeAllPendingNotificationRequests()
-            pendingRequests.removeAll()
-        } else {
-            for request in pendingRequests {
-                if !(ignoreNotifications.contains(request.identifier)) {
-                    removeRequest(withIdentifier: request.identifier)
-                }
-            }
+            return
         }
+        let identifiers = await fetchPendingIds().filter { !ignoreNotifications.contains($0) }
+        notificationCenter.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 }
 
 extension LocalNotificationService: UNUserNotificationCenterDelegate {
-    public func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification) async -> UNNotificationPresentationOptions {
-        await fetchPendingRequests()
-        if !silentNotificationSetting {
-            return [.sound, .banner]
-        } else {
-            return [.banner]
-        }
+    public func userNotificationCenter(
+        _: UNUserNotificationCenter,
+        willPresent _: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void,
+    ) {
+        completionHandler(isSilent ? [.banner] : [.sound, .banner])
     }
 
-    public func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    public func userNotificationCenter(
+        _: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void,
+    ) {
         NotificationCenter.default.post(
             name: Notification.Name("Deeplink"),
             object: nil,
             userInfo: response.notification.request.content.userInfo,
         )
+        completionHandler()
     }
 }
 #endif

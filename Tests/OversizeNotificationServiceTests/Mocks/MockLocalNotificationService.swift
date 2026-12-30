@@ -26,8 +26,6 @@ final class MockLocalNotificationService: LocalNotificationServiceProtocol, @unc
 
     func requestAuthorization() async throws {}
 
-    func fetchCurrentSettings() async {}
-
     func schedule(localNotification: LocalNotification) async {
         scheduled.mutate { $0.append(localNotification) }
     }

@@ -19,6 +19,17 @@ struct LocalNotificationServiceRegistrationTests {
     }
 
     @Test(.container)
+    func registrationReturnsSharedInstance() {
+        Container.shared.localNotificationService.register { MockLocalNotificationService() }
+
+        let first = Container.shared.localNotificationService() as? MockLocalNotificationService
+        let second = Container.shared.localNotificationService() as? MockLocalNotificationService
+
+        #expect(first != nil)
+        #expect(first === second)
+    }
+
+    @Test(.container)
     func scheduleNotificationForwardsTimeSchedule() async throws {
         let mock = MockLocalNotificationService()
         Container.shared.localNotificationService.register { mock }

@@ -9,7 +9,7 @@ import Foundation
 #if !os(tvOS)
 public extension Container {
     var localNotificationService: Factory<LocalNotificationServiceProtocol> {
-        self { LocalNotificationService() }
+        self { LocalNotificationService() }.cached
     }
 }
 #endif
