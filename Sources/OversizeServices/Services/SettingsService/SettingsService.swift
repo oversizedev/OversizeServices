@@ -12,7 +12,7 @@ import SwiftUI
 
 // MARK: SettingsServiceProtocol
 
-public protocol SettingsServiceProtocol {
+public protocol SettingsServiceProtocol: Sendable {
     var notificationEnabled: Bool { get set }
     var soundsEnabled: Bool { get set }
     var vibrationEnabled: Bool { get set }
@@ -20,9 +20,10 @@ public protocol SettingsServiceProtocol {
     var cloudKitCVVEnabled: Bool { get set }
     var healthKitEnabled: Bool { get set }
     var biometricEnabled: Bool { get }
-    var pinCodeEnabled: Bool { get }
+    var pinCodeEnabled: Bool { get set }
     var blurMinimizeEnabled: Bool { get set }
     var appLockTimeout: TimeInterval { get set }
+    var fastEnter: Bool { get set }
     func getPINCode() -> String
     func setPINCode(pin: String)
     func updatePINCode(oldPIN: String, newPIN: String) async -> Bool

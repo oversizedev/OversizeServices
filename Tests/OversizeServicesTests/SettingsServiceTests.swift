@@ -62,6 +62,18 @@ final class SettingsServiceTests {
         #expect(restored.appLockTimeout == 120)
     }
 
+    @Test
+    func protocolWritesSecuritySettings() {
+        var service: SettingsServiceProtocol = SettingsService()
+        service.pinCodeEnabled = true
+        service.fastEnter = true
+
+        let restored = SettingsService()
+
+        #expect(restored.pinCodeEnabled)
+        #expect(restored.fastEnter)
+    }
+
     @Test(.container)
     @MainActor
     func biometricChangeEnablesWhenAuthenticationSucceeds() async {
