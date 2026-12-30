@@ -6,20 +6,60 @@
 import Foundation
 import OversizeServices
 
-final class MockSettingsService: SettingsServiceProtocol {
-    var notificationEnabled: Bool = true
-    var soundsEnabled: Bool = true
-    var vibrationEnabled: Bool = true
-    var cloudKitEnabled: Bool = true
-    var cloudKitCVVEnabled: Bool = true
-    var healthKitEnabled: Bool = true
-    var biometricEnabled: Bool = true
-    var pinCodeEnabled: Bool = true
-    var blurMinimizeEnabled: Bool = true
-    var appLockTimeout: TimeInterval = 30
-
-    private(set) var storedPINCode: String = "0000"
+actor MockSettingsService: SettingsServiceProtocol {
+    private(set) var notificationEnabled = true
+    private(set) var soundsEnabled = true
+    private(set) var vibrationEnabled = true
+    private(set) var cloudKitEnabled = true
+    private(set) var cloudKitCVVEnabled = true
+    private(set) var healthKitEnabled = true
+    private(set) var pinCodeEnabled = true
+    private(set) var blurMinimizeEnabled = true
+    private(set) var fastEnter = true
+    private(set) var biometricEnabled = true
+    private(set) var appLockTimeout: TimeInterval = 30
+    private(set) var storedPINCode = "0000"
     private(set) var biometricChangeStates: [Bool] = []
+
+    func setNotificationEnabled(_ isEnabled: Bool) {
+        notificationEnabled = isEnabled
+    }
+
+    func setSoundsEnabled(_ isEnabled: Bool) {
+        soundsEnabled = isEnabled
+    }
+
+    func setVibrationEnabled(_ isEnabled: Bool) {
+        vibrationEnabled = isEnabled
+    }
+
+    func setCloudKitEnabled(_ isEnabled: Bool) {
+        cloudKitEnabled = isEnabled
+    }
+
+    func setCloudKitCVVEnabled(_ isEnabled: Bool) {
+        cloudKitCVVEnabled = isEnabled
+    }
+
+    func setHealthKitEnabled(_ isEnabled: Bool) {
+        healthKitEnabled = isEnabled
+    }
+
+    func setPinCodeEnabled(_ isEnabled: Bool) {
+        pinCodeEnabled = isEnabled
+    }
+
+    func setBlurMinimizeEnabled(_ isEnabled: Bool) {
+        blurMinimizeEnabled = isEnabled
+    }
+
+    func setFastEnter(_ isEnabled: Bool) {
+        fastEnter = isEnabled
+    }
+
+    func setAppLockTimeout(_ timeout: TimeInterval) {
+        appLockTimeout = timeout
+    }
 
     func getPINCode() -> String {
         storedPINCode
@@ -29,7 +69,7 @@ final class MockSettingsService: SettingsServiceProtocol {
         storedPINCode = pin
     }
 
-    func updatePINCode(oldPIN: String, newPIN: String) async -> Bool {
+    func updatePINCode(oldPIN: String, newPIN: String) -> Bool {
         guard oldPIN == storedPINCode else { return false }
         storedPINCode = newPIN
         return true
@@ -39,8 +79,9 @@ final class MockSettingsService: SettingsServiceProtocol {
         !storedPINCode.isEmpty
     }
 
-    func biometricChange(_ newState: Bool) async {
+    func biometricChange(_ newState: Bool) async -> Bool {
         biometricChangeStates.append(newState)
         biometricEnabled = newState
+        return true
     }
 }
