@@ -317,8 +317,14 @@ if case .success = await bloodPressureService.requestAuthorization() {
 }
 
 let bodyMassService = Container.shared.bodyMassService()
-let sample = try await bodyMassService.saveBodyMass(date: Date(), bodyMass: 70, unit: .gramUnit(with: .kilo))
+
+if case .success = await bodyMassService.requestAuthorization() {
+    let sample = try await bodyMassService.saveBodyMass(date: Date(), bodyMass: 70, unit: .gramUnit(with: .kilo))
+    print(sample)
+}
 ```
+
+Each service requests access only to its own data types, so call `requestAuthorization()` on every service you use.
 
 `fetchBloodPressure` has two overloads that differ only in the result type, so annotate it: `(UUID, Double, Double, Date)` holds the sample identifier, systolic, diastolic and date, and `(UUID, UUID?, Double, Double, Date)` adds the sync identifier.
 
