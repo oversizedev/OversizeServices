@@ -1,484 +1,443 @@
 # OversizeServices
 
-[![Swift 6.0](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
+[![Swift 6.1](https://img.shields.io/badge/Swift-6.1-orange.svg)](https://swift.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A comprehensive collection of service modules for Apple platforms that provides easy-to-use interfaces for system frameworks including HealthKit, StoreKit, Core Location, EventKit, Contacts, UserNotifications, and File Management with iCloud support.
+Service modules for Apple platforms. Each module wraps one system framework behind a small async API and registers its services in a [Factory](https://github.com/hmlongco/Factory) container.
 
-## Features
+## Modules
 
-- 🏥 **Health Services** - HealthKit integration for health data management
-- 🛒 **Store Services** - StoreKit integration for in-app purchases and App Store reviews
-- 📍 **Location Services** - Core Location wrapper for GPS and geocoding
-- 📅 **Calendar Services** - EventKit integration for calendar and event management
-- 👥 **Contacts Services** - Contacts framework integration
-- 🔔 **Notification Services** - Local notifications management
-- 📁 **File Manager Services** - File operations with iCloud Documents support
-- 🌐 **Translation Services** - Apple Translation framework integration for text translation
-- 🏭 **Dependency Injection** - Factory-based service registration and injection
-- 🌐 **Multi-platform** - Support for iOS, macOS, tvOS, and watchOS
+| Module | Purpose | Factory registrations | Platforms |
+|---|---|---|---|
+| `OversizeServices` | Settings, biometrics, Keychain, app state, app info, feature flags, haptics | `settingsService`, `biometricService`, `appStateService` | All |
+| `OversizeStoreService` | StoreKit products and purchases, App Store review prompts | `storeKitService`, `storeProductsService`, `appStoreReviewService` | All |
+| `OversizeNotificationService` | Local notifications | `localNotificationService` | iOS, macOS, watchOS |
+| `OversizeLocationService` | Current location, geocoding | `locationService` | All |
+| `OversizeCalendarService` | EventKit events and calendars | `calendarService` | iOS, macOS, watchOS |
+| `OversizeContactsService` | Contacts access | `contactsService` | iOS, macOS, watchOS |
+| `OversizeHealthService` | Blood pressure, heart rate and body mass in HealthKit | `bloodPressureService`, `bodyMassService` | iOS, macOS 13+ |
+| `OversizeFileManagerService` | Local and iCloud documents | `fileManagerService`, `cloudDocumentsService`, `fileManagerSyncService` | All |
+| `OversizeCloudService` | CloudKit zones, sharing and participants | None, create it with a container identifier | All |
+| `OversizeWebService` | Link previews: title, image, icon, theme color | `linkMetadataService` | iOS 16+, macOS 13+, tvOS 18+, watchOS |
+| `OversizeWeatherService` | WeatherKit forecasts | `weatherService` | iOS 17+, macOS 14+, tvOS 17+, watchOS 10+ |
+
+"All" means every platform listed in the requirements.
 
 ## Requirements
 
-- **iOS** 15.0+
-- **macOS** 12.0+
-- **tvOS** 15.0+
-- **watchOS** 9.0+
-- **Swift** 6.0+
-- **Xcode** 16.4+
+- iOS 15.2+, macOS 12.1+, tvOS 15.2+, watchOS 9.0+
+- Swift 6.1+
 
 ## Installation
 
-### Swift Package Manager
-
-Add OversizeServices to your project using Swift Package Manager:
-
-1. In Xcode, select "File" → "Add Package Dependencies"
-2. Enter the repository URL: `https://github.com/oversizedev/OversizeServices.git`
-3. Choose the version you want to use
-
-Or add it to your `Package.swift` file:
+In Xcode, select **File → Add Package Dependencies** and enter `https://github.com/oversizedev/OversizeServices.git`, or add the package to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/oversizedev/OversizeServices.git", .upToNextMajor(from: "1.19.0"))
+    .package(url: "https://github.com/oversizedev/OversizeServices.git", .upToNextMajor(from: "2.0.0")),
 ]
 ```
 
-Then import the specific services you need:
+Add only the products you need to your target:
+
+```swift
+.target(
+    name: "MyApp",
+    dependencies: [
+        .product(name: "OversizeServices", package: "OversizeServices"),
+        .product(name: "OversizeLocationService", package: "OversizeServices"),
+    ]
+)
+```
+
+`OversizeIntelligenceService` ships as a [separate package](https://github.com/oversizedev/OversizeIntelligenceService).
+
+## Resolving services
+
+Registrations are properties of Factory's `Container`. Import `FactoryKit` and either inject a service or resolve it directly:
+
+```swift
+import FactoryKit
+import OversizeLocationService
+
+@MainActor
+final class PlacesViewModel {
+    @Injected(\.locationService) private var locationService: LocationServiceProtocol
+
+    func currentAddress() async throws -> String? {
+        guard let coordinate = try await locationService.currentLocation() else { return nil }
+        return try await locationService.fetchAddressFromLocation(coordinate).formattedAddress
+    }
+}
+
+let locationService = Container.shared.locationService()
+```
+
+`localNotificationService` is cached, so every consumer gets the same instance. Every other registration returns a new instance on each resolution.
+
+In tests, replace a service with `Container.shared.locationService.register { … }` and isolate the container with the `.container` trait from `FactoryTesting`.
+
+## Services
+
+### OversizeServices
+
+#### Settings
+
+`SettingsService` is an actor over `UserDefaults`; the PIN code is stored in the Keychain. Properties are read-only and every change is a method call.
+
+```swift
+import FactoryKit
+import OversizeServices
+
+let settingsService = Container.shared.settingsService()
+
+if await !settingsService.soundsEnabled {
+    await settingsService.setSoundsEnabled(true)
+}
+
+await settingsService.setPINCode(pin: "1234")
+let isUpdated = await settingsService.updatePINCode(oldPIN: "1234", newPIN: "5678")
+let isBiometricChanged = await settingsService.biometricChange(true)
+```
+
+`biometricChange(_:)` asks the user to authenticate and returns `false` when they do not. Face ID needs `NSFaceIDUsageDescription` in Info.plist.
+
+#### Keychain
 
 ```swift
 import OversizeServices
-import OversizeHealthService
+
+let keychain = Keychain(service: "com.example.app", accessibility: .whenUnlockedThisDeviceOnly)
+
+try keychain.set("secret", forKey: "token")
+let token = try keychain.string(forKey: "token")
+try keychain.remove(forKey: "token")
+```
+
+`setObject(_:forKey:)` and `object(_:forKey:)` store `Codable` values. For a single optional string there is the `@SecureStorage("key")` property wrapper. `SecureStorageService` is deprecated.
+
+#### App state
+
+`AppStateService` is an `ObservableObject` that tracks launches and onboarding.
+
+```swift
+import FactoryKit
+import OversizeServices
+
+let appStateService = Container.shared.appStateService()
+
+appStateService.appRun()
+if !appStateService.isCompletedOnboarding {
+    appStateService.completedOnboarding()
+}
+```
+
+#### App info, feature flags and haptics
+
+```swift
+import OversizeServices
+
+let version = Info.App.version
+let reviewUrl = Info.App.appStoreReviewUrl
+let supportEmail = Info.Developer.email
+
+let isStoreEnabled = await FeatureFlags.app.storeKit
+await TapticEngine.success.vibrate()
+```
+
+See [Configuration](#configuration) for the keys behind `Info` and `FeatureFlags`. Haptics play on iOS only.
+
+### OversizeStoreService
+
+`StoreProductsService` loads the app's product catalog. It uses the identifiers from Info.plist, or requests them from the Oversize API by App Store ID when none are configured. `StoreKitService` works with products and purchases directly.
+
+```swift
+import FactoryKit
 import OversizeStoreService
-import OversizeLocationService
-import OversizeCalendarService
-import OversizeContactsService
-import OversizeNotificationService
-import OversizeFileManagerService
+
+let storeProductsService = Container.shared.storeProductsService()
+let storeKitService = Container.shared.storeKitService()
+
+switch await storeProductsService.fetchProducts() {
+case let .success(products):
+    if let product = products.autoRenewable.first {
+        let purchase = try await storeKitService.purchase(product)
+        print(purchase)
+    }
+    let status = await storeKitService.updateCustomerProductStatus(products: products)
+    print(status)
+case let .failure(error):
+    print(error.localizedDescription)
+}
 ```
 
-### Moved Services
-
-`OversizeIntelligenceService` is no longer part of this package. It now ships as a standalone package:
+`AppStoreReviewService` asks for a review at certain launch and action counts. The system prompt appears on iOS only.
 
 ```swift
-dependencies: [
-    .package(url: "https://github.com/oversizedev/OversizeIntelligenceService.git", .upToNextMajor(from: "1.0.0"))
-]
-```
-
-The product name is unchanged, so only the package declaration needs updating.
-
-## Services Documentation
-
-### 🏥 OversizeHealthService
-
-Provides HealthKit integration for health data management.
-
-**Features:**
-- Blood pressure monitoring and recording
-- Body mass index tracking
-- Heart rate data management
-- HealthKit authorization handling
-
-**Usage Example:**
-
-```swift
-import OversizeHealthService
 import FactoryKit
-
-// Inject the service
-@Injected(\.bodyMassService) var bodyMassService: BodyMassServiceProtocol
-@Injected(\.bloodPressureService) var bloodPressureService: BloodPressureService
-
-// Save blood pressure data
-let result = await bloodPressureService.saveBloodPressure(
-    systolic: 120,
-    diastolic: 80,
-    heartRate: 75,
-    date: Date(),
-    syncId: UUID(),
-    syncVersion: 1
-)
-
-// Fetch blood pressure history
-let historyResult = await bloodPressureService.fetchBloodPressure(
-    startDate: Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date(),
-    endDate: Date()
-)
-```
-
-### 🛒 OversizeStoreService
-
-StoreKit integration for in-app purchases and App Store functionality.
-
-**Features:**
-- Product catalog management
-- Purchase handling
-- Subscription management
-- App Store review requests
-- Transaction verification
-
-**Usage Example:**
-
-```swift
 import OversizeStoreService
+
+let reviewService = Container.shared.appStoreReviewService()
+
+await reviewService.launchEvent()
+await reviewService.actionEvent()
+```
+
+Launch counts come from `AppStateService`, so call `appRun()` on every launch.
+
+### OversizeNotificationService
+
+```swift
 import FactoryKit
-
-// Inject the services
-@Injected(\.storeKitService) var storeKitService: StoreKitService
-@Injected(\.appStoreReviewService) var reviewService: AppStoreReviewService
-
-// Request products
-let productIds = ["com.example.premium", "com.example.subscription"]
-let result = await storeKitService.requestProducts(productIds: productIds)
-
-switch result {
-case .success(let products):
-    // Handle products
-    print("Found \(products.nonConsumable.count) non-consumable products")
-case .failure(let error):
-    // Handle error
-    print("Failed to fetch products: \(error)")
-}
-
-// Request App Store review
-reviewService.requestReview()
-```
-
-### 📍 OversizeLocationService
-
-Core Location services wrapper for GPS and geocoding functionality.
-
-**Features:**
-- Current location retrieval
-- Authorization management
-- Address geocoding
-- Reverse geocoding
-- Location permission handling
-
-**Usage Example:**
-
-```swift
-import OversizeLocationService
-import FactoryKit
-
-// Inject the service
-@Injected(\.locationService) var locationService: LocationServiceProtocol
-
-// Get current location
-do {
-    if let coordinate = try await locationService.currentLocation() {
-        print("Current location: \(coordinate.latitude), \(coordinate.longitude)")
-        
-        // Get address from coordinates
-        let address = try await locationService.fetchAddressFromLocation(coordinate)
-        print("Address: \(address.formattedAddress)")
-    }
-} catch {
-    print("Location error: \(error)")
-}
-
-// Check permissions
-let permissionResult = locationService.permissionsStatus()
-switch permissionResult {
-case .success(let hasPermission):
-    print("Location permission granted: \(hasPermission)")
-case .failure(let error):
-    print("Permission error: \(error)")
-}
-```
-
-### 📅 OversizeCalendarService
-
-EventKit integration for calendar and event management.
-
-**Features:**
-- Event creation and modification
-- Calendar access management
-- Recurring events support
-- Event reminders and alarms
-- Calendar source management
-
-**Usage Example:**
-
-```swift
-import OversizeCalendarService
-
-let calendarService = CalendarService()
-
-// Create a new event
-let result = await calendarService.createEvent(
-    title: "Team Meeting",
-    notes: "Weekly team sync",
-    startDate: Date(),
-    endDate: Date().addingTimeInterval(3600), // 1 hour later
-    isAllDay: false,
-    location: "Conference Room A",
-    alarms: [.fiveMinutes, .fifteenMinutes],
-    recurrenceRules: .weekly
-)
-
-switch result {
-case .success(let eventCreated):
-    print("Event created successfully: \(eventCreated)")
-case .failure(let error):
-    print("Failed to create event: \(error)")
-}
-
-// Fetch calendars
-let calendarsResult = await calendarService.fetchCalendars()
-```
-
-### 👥 OversizeContactsService
-
-Contacts framework integration for contact management.
-
-**Features:**
-- Contact fetching and enumeration
-- Contact access authorization
-- Contact data retrieval with custom keys
-- Contact sorting and filtering
-
-**Usage Example:**
-
-```swift
-import OversizeContactsService
-import FactoryKit
-
-// Inject the service
-@Injected(\.contactsService) var contactsService: ContactsService
-
-// Request access to contacts
-let accessResult = await contactsService.requestAccess()
-
-switch accessResult {
-case .success:
-    // Fetch all contacts
-    let contactsResult = await contactsService.fetchContacts()
-    
-    switch contactsResult {
-    case .success(let contacts):
-        print("Found \(contacts.count) contacts")
-        for contact in contacts {
-            print("Contact: \(contact.givenName) \(contact.familyName)")
-        }
-    case .failure(let error):
-        print("Failed to fetch contacts: \(error)")
-    }
-case .failure(let error):
-    print("Access denied: \(error)")
-}
-```
-
-### 🔔 OversizeNotificationService
-
-Local notifications management with UserNotifications framework.
-
-**Features:**
-- Local notification scheduling
-- Notification authorization
-- Pending notifications management
-- Custom notification content
-- Time-based and location-based triggers
-
-**Usage Example:**
-
-```swift
+import Foundation
 import OversizeNotificationService
-import FactoryKit
 
-// Inject the service
-@Injected(\.localNotificationService) var notificationService: LocalNotificationServiceProtocol
+let notificationService = Container.shared.localNotificationService()
 
-// Request notification permissions
-let accessResult = await notificationService.requestAccess()
-
-switch accessResult {
+switch await notificationService.requestAccess() {
 case .success:
-    // Schedule a notification
-    await notificationService.scheduleNotification(
+    let notification = LocalNotification(
         id: UUID(),
         title: "Reminder",
         body: "Don't forget your appointment",
-        timeInterval: 3600, // 1 hour from now
-        repeatNotification: false,
-        scheduleType: .time,
-        dateComponents: DateComponents()
+        timeInterval: 3600
     )
-    
-    // Check pending notifications
+    await notificationService.schedule(localNotification: notification)
     let pendingIds = await notificationService.fetchPendingIds()
-    print("Pending notifications: \(pendingIds.count)")
-    
-case .failure(let error):
-    print("Notification access denied: \(error)")
+    print(pendingIds)
+case let .failure(error):
+    print(error.localizedDescription)
 }
 ```
 
-### 📁 OversizeFileManagerService
+`LocalNotification` also accepts `dateComponents` or `date` for calendar triggers. When the user opens a notification, the service posts `Notification.Name("Deeplink")` with the notification's `userInfo`.
 
-File management with iCloud Documents support.
+The service becomes the delegate of `UNUserNotificationCenter`, and the center keeps its delegate weakly. Resolve it at launch to receive every response.
 
-**Features:**
-- Local document management
-- iCloud Documents integration
-- File synchronization
-- Document picker integration
-- Cloud storage availability checking
-
-**Usage Example:**
+### OversizeLocationService
 
 ```swift
-import OversizeFileManagerService
 import FactoryKit
+import OversizeLocationService
 
-// Inject the services
-@Injected(\.fileManagerService) var fileManager: FileManagerServiceProtocol
-@Injected(\.cloudDocumentsService) var cloudService: CloudDocumentsServiceProtocol
-@Injected(\.fileManagerSyncService) var syncService: FileManagerSyncServiceProtocol
+let locationService = Container.shared.locationService()
 
-// Check iCloud availability
-let iCloudResult = syncService.isICloudContainerAvailable()
-
-switch iCloudResult {
-case .success(let available):
-    if available {
-        print("iCloud is available")
-        
-        // Save document to iCloud
-        let fileURL = URL(fileURLWithPath: "/path/to/document.pdf")
-        let saveResult = await syncService.saveDocument(
-            fileURL: fileURL,
-            folder: "Documents",
-            location: .iCloud
-        )
-        
-        switch saveResult {
-        case .success(let savedURL):
-            print("Document saved to: \(savedURL)")
-        case .failure(let error):
-            print("Save failed: \(error)")
-        }
-    }
-case .failure(let error):
-    print("iCloud not available: \(error)")
+if let coordinate = try await locationService.currentLocation() {
+    let address = try await locationService.fetchAddressFromLocation(coordinate)
+    print(address.formattedAddress)
 }
 
-// Save document locally
-let localURL = URL(fileURLWithPath: "/path/to/local/document.pdf")
-let localResult = await fileManager.saveDocument(pickedURL: localURL, folder: "LocalDocs")
+let coordinate = try await locationService.fetchCoordinateFromAddress("1 Infinite Loop, Cupertino")
 ```
 
-### 🌐 TranslationService
+Resolve the service on the main actor: Core Location delivers its callbacks on the run loop of the thread that created the service.
 
-Apple Translation framework integration for text translation.
+`permissionsStatus()` and `systemPermissionsStatus()` also request permission when it has not been determined. Add `NSLocationWhenInUseUsageDescription` to Info.plist.
 
-**Features:**
-- Single and batch text translation
-- Automatic source language detection
-- Streaming batch translations
-- Pre-loading translation models
-- Multi-platform support (iOS 26.0+, macOS 26.0+)
-
-**Usage Example:**
+### OversizeCalendarService
 
 ```swift
-import OversizeServices
 import FactoryKit
+import Foundation
+import OversizeCalendarService
 
-// Inject the service
-@Injected(\.translationService) var translationService: TranslationServiceProtocol
+let calendarService = Container.shared.calendarService()
 
-// Single translation
-do {
-    let translation = try await translationService.translate(
-        "Hello, world!",
-        from: .init(languageCode: .english),
-        to: .init(languageCode: .russian)
+let calendars = await calendarService.fetchCalendars()
+let events = await calendarService.fetchEvents(
+    start: Date(),
+    end: Date().addingTimeInterval(7 * 24 * 3600)
+)
+
+if #available(macOS 13.0, *) {
+    let event = await calendarService.createEvent(
+        title: "Team Meeting",
+        startDate: Date(),
+        endDate: Date().addingTimeInterval(3600),
+        location: "Conference Room A",
+        alarms: [.fiveMinutesBefore, .oneHourBefore],
+        recurrenceRules: .everyWeek
     )
-    print("Translation: \(translation)")
-} catch {
-    print("Translation error: \(error)")
+    print(event)
 }
-
-// Auto-detect source language
-let autoTranslation = try await translationService.translate(
-    "Hello, world!",
-    from: nil, // auto-detect
-    to: .init(languageCode: .russian)
-)
-
-// Batch translation
-let texts = ["Hello", "Goodbye", "Thank you"]
-let translations = try await translationService.translate(
-    texts,
-    from: .init(languageCode: .english),
-    to: .init(languageCode: .russian)
-)
-
-// Streaming batch translation
-let requests = texts.enumerated().map {
-    (text: $0.element, id: "\($0.offset)")
-}
-
-for try await (id, translation) in translationService.translateBatch(
-    requests,
-    from: nil,
-    to: .init(languageCode: .russian)
-) {
-    print("[\(id)] \(translation)")
-}
-
-// Pre-load translation model
-try await translationService.prepareTranslation(
-    from: .init(languageCode: .english),
-    to: .init(languageCode: .russian)
-)
 ```
 
-**Platform Requirements:**
-- Protocol available from iOS 17.4+, macOS 14.4+ (for dependency injection)
-- Translation functionality requires iOS 26.0+, macOS 26.0+
-- Requires physical device (does not work in Simulator)
-- Internet connection needed for initial language model download
+Each method requests the access it needs. `createEvent` and `deleteEvent` need macOS 13+ and do not change the calendar on watchOS. Calendars whose identifiers are passed in `filtredCalendarsIds` are excluded from the results.
 
-### 🏭 OversizeServices (Core)
+Add `NSCalendarsFullAccessUsageDescription` and `NSCalendarsWriteOnlyAccessUsageDescription` to Info.plist, and `NSCalendarsUsageDescription` for systems before iOS 17 and macOS 14.
 
-The main module that provides service registration and dependency injection setup.
-
-**Usage Example:**
+### OversizeContactsService
 
 ```swift
-import OversizeServices
+import Contacts
 import FactoryKit
+import OversizeContactsService
 
-// Services are automatically registered and can be injected using Factory
-@Injected(\.someService) var service: SomeServiceProtocol
+let contactsService = Container.shared.contactsService()
 
-// Or resolve manually
-let container = Container.shared
-let service = container.someService()
+if case .success = await contactsService.requestAccess() {
+    let contacts = await contactsService.fetchContacts(
+        keysToFetch: [
+            CNContactGivenNameKey as CNKeyDescriptor,
+            CNContactFamilyNameKey as CNKeyDescriptor,
+        ],
+        order: .givenName
+    )
+    print(contacts)
+}
 ```
+
+Add `NSContactsUsageDescription` to Info.plist.
+
+### OversizeHealthService
+
+```swift
+import FactoryKit
+import Foundation
+import HealthKit
+import OversizeHealthService
+
+let bloodPressureService = Container.shared.bloodPressureService()
+
+if case .success = await bloodPressureService.requestAuthorization() {
+    let saved = await bloodPressureService.saveBloodPressure(
+        systolic: 120,
+        diastolic: 80,
+        heartRate: 75,
+        date: Date(),
+        syncId: UUID(),
+        syncVersion: 1
+    )
+    print(saved)
+
+    let history: Result<[(UUID, Double, Double, Date)], Error> = await bloodPressureService.fetchBloodPressure(
+        startDate: Date().addingTimeInterval(-30 * 24 * 3600)
+    )
+    print(history)
+}
+
+let bodyMassService = Container.shared.bodyMassService()
+let sample = try await bodyMassService.saveBodyMass(date: Date(), bodyMass: 70, unit: .gramUnit(with: .kilo))
+```
+
+`fetchBloodPressure` has two overloads that differ only in the result type, so annotate it: `(UUID, Double, Double, Date)` holds the sample identifier, systolic, diastolic and date, and `(UUID, UUID?, Double, Double, Date)` adds the sync identifier.
+
+Enable the HealthKit capability and add `NSHealthShareUsageDescription` and `NSHealthUpdateUsageDescription` to Info.plist.
+
+### OversizeFileManagerService
+
+`FileManagerSyncService` stores a document locally or in iCloud, depending on `location`. `FileManagerService` and `CloudDocumentsService` work with one storage each.
+
+```swift
+import FactoryKit
+import Foundation
+import OversizeFileManagerService
+
+func save(pickedURL: URL) async {
+    let syncService = Container.shared.fileManagerSyncService()
+    let location: FileLocation = if case .success = syncService.isICloudContainerAvailable() { .iCloud } else { .local }
+
+    switch await syncService.saveDocument(fileURL: pickedURL, folder: "Documents", location: location) {
+    case let .success(savedURL):
+        print(savedURL)
+    case let .failure(error):
+        print(error.localizedDescription)
+    }
+}
+```
+
+Pass security-scoped URLs, such as those from a document picker. A document with the same name is replaced. iCloud needs the iCloud Documents capability.
+
+### OversizeCloudService
+
+```swift
+import CloudKit
+import OversizeCloudService
+
+func share(records: [CKRecord]) async throws -> CKShare {
+    let sharingService = CloudSharingService(containerIdentifier: "iCloud.com.example.app")
+    let zone = try await sharingService.ensureZone(zoneName: "shared-list")
+    let (share, _) = try await sharingService.createShare(
+        zoneID: zone.zoneID,
+        records: records,
+        title: "Shopping list",
+        publicPermission: .none
+    )
+    return share
+}
+```
+
+The records must belong to the shared zone. The service also reads zone changes, subscribes to a zone and manages participants (`ShareParticipant`). Its methods throw instead of returning `Result`.
+
+### OversizeWebService
+
+```swift
+import FactoryKit
+import Foundation
+import OversizeWebService
+
+let linkMetadataService = Container.shared.linkMetadataService()
+
+if let url = URL(string: "https://www.apple.com") {
+    let metadata = await linkMetadataService.extractMetadata(from: url)
+    print(metadata)
+}
+```
+
+`extractMetadataWithThemeColor(from:)` also reads the page's `theme-color`. On watchOS the image and icon are always `nil`.
+
+### OversizeWeatherService
+
+```swift
+import CoreLocation
+import FactoryKit
+import OversizeWeatherService
+
+let weatherService = Container.shared.weatherService()
+let cupertino = CLLocationCoordinate2D(latitude: 37.3349, longitude: -122.009)
+
+switch await weatherService.fetchForecast(location: cupertino) {
+case let .success(forecast):
+    print(forecast.current.temperature, forecast.isUmbrellaNeeded)
+case let .failure(error):
+    print(error.localizedDescription)
+}
+```
+
+Results use native WeatherKit types. Enable the WeatherKit capability and show the attribution Apple requires.
+
+## Configuration
+
+`Info`, `FeatureFlags` and `StoreConfiguration` read the app's Info.plist:
+
+| Key | Type | Contents |
+|---|---|---|
+| `AppStoreId` | String | App Store ID of the app |
+| `TelegramChatId` | String | Support chat |
+| `Developer` | Dictionary | `Name`, `Email`, `WebsiteUrl` |
+| `Company` | Dictionary | `WebsiteUrl`, `AppStoreId`, `Email`, `CdnUrl`, `Twitter`, `Dribbble`, `Instagram`, `Facebook`, `Telegram` |
+| `FeatureFlags` | Dictionary | Booleans: `StoreKit`, `CloudKit`, `HealthKit`, `Notifications`, `Appearance`, `Vibration`, `Sounds`, `FaceID`, `Lookscreen`, `BlurMinimize` |
+| `Store` | Dictionary | `ProductIdentifiers`, an array of product identifiers |
+
+A missing key gives `nil`. `AppConfig.plist` in the app bundle is still read as a fallback.
+
+## Migrating to 2.0
+
+- `SettingsService` is an actor and `SettingsServiceProtocol` requires one. Read its properties with `await`.
+- Settings are changed with methods: `settingsService.soundsEnabled = true` becomes `await settingsService.setSoundsEnabled(true)`.
+- `SettingsService` is no longer an `ObservableObject`. A view that must follow a setting can use `@AppStorage` with a key from `SettingsService.Keys`.
+- `biometricChange(_:)` returns whether the setting was changed.
+- `LocalNotificationService.removeAllRequests(ignoreNotifications:)` is `async`.
+- `LocalNotificationService` no longer has `fetchCurrentSettings()` and `fetchPendingRequests()`. Read the settings from `UNUserNotificationCenter.current().notificationSettings()`, because `requestAccess()` can show the system prompt, and use `fetchPendingIds()` for pending notifications.
+- `localNotificationService` returns one shared instance.
 
 ## Dependencies
 
-OversizeServices depends on several other packages from the Oversize ecosystem:
-
-- **[OversizeCore](https://github.com/oversizedev/OversizeCore)** - Core utilities and extensions
-- **[OversizeModels](https://github.com/oversizedev/OversizeModels)** - Shared data models
-- **[OversizeLocalizable](https://github.com/oversizedev/OversizeLocalizable)** - Localization support
-- **[Factory](https://github.com/hmlongco/Factory)** - Dependency injection container
+- [OversizeCore](https://github.com/oversizedev/OversizeCore): typed errors, logging and extensions
+- [OversizeLocalizable](https://github.com/oversizedev/OversizeLocalizable): localization
+- [OversizeNetwork](https://github.com/oversizedev/OversizeNetwork): Oversize API client, used by `OversizeStoreService`
+- [Factory](https://github.com/hmlongco/Factory): dependency injection
 
 ## License
 
 OversizeServices is released under the MIT license. See [LICENSE](LICENSE) for details.
-
----
-
-<div align="center">
-
-**Made with ❤️ by the Oversize**
-
-</div>
