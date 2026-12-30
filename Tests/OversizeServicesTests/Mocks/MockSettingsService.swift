@@ -6,86 +6,59 @@
 import Foundation
 import OversizeServices
 
-final class MockSettingsService: SettingsServiceProtocol {
-    private struct Values {
-        var notificationEnabled = true
-        var soundsEnabled = true
-        var vibrationEnabled = true
-        var cloudKitEnabled = true
-        var cloudKitCVVEnabled = true
-        var healthKitEnabled = true
-        var biometricEnabled = true
-        var pinCodeEnabled = true
-        var blurMinimizeEnabled = true
-        var fastEnter = true
-        var appLockTimeout: TimeInterval = 30
-        var storedPINCode = "0000"
-        var biometricChangeStates: [Bool] = []
+actor MockSettingsService: SettingsServiceProtocol {
+    private(set) var notificationEnabled = true
+    private(set) var soundsEnabled = true
+    private(set) var vibrationEnabled = true
+    private(set) var cloudKitEnabled = true
+    private(set) var cloudKitCVVEnabled = true
+    private(set) var healthKitEnabled = true
+    private(set) var pinCodeEnabled = true
+    private(set) var blurMinimizeEnabled = true
+    private(set) var fastEnter = true
+    private(set) var biometricEnabled = true
+    private(set) var appLockTimeout: TimeInterval = 30
+    private(set) var storedPINCode = "0000"
+    private(set) var biometricChangeStates: [Bool] = []
+
+    func setNotificationEnabled(_ isEnabled: Bool) {
+        notificationEnabled = isEnabled
     }
 
-    private let values: LockedBox<Values> = .init(.init())
-
-    var notificationEnabled: Bool {
-        get { values.current.notificationEnabled }
-        set { values.mutate { $0.notificationEnabled = newValue } }
+    func setSoundsEnabled(_ isEnabled: Bool) {
+        soundsEnabled = isEnabled
     }
 
-    var soundsEnabled: Bool {
-        get { values.current.soundsEnabled }
-        set { values.mutate { $0.soundsEnabled = newValue } }
+    func setVibrationEnabled(_ isEnabled: Bool) {
+        vibrationEnabled = isEnabled
     }
 
-    var vibrationEnabled: Bool {
-        get { values.current.vibrationEnabled }
-        set { values.mutate { $0.vibrationEnabled = newValue } }
+    func setCloudKitEnabled(_ isEnabled: Bool) {
+        cloudKitEnabled = isEnabled
     }
 
-    var cloudKitEnabled: Bool {
-        get { values.current.cloudKitEnabled }
-        set { values.mutate { $0.cloudKitEnabled = newValue } }
+    func setCloudKitCVVEnabled(_ isEnabled: Bool) {
+        cloudKitCVVEnabled = isEnabled
     }
 
-    var cloudKitCVVEnabled: Bool {
-        get { values.current.cloudKitCVVEnabled }
-        set { values.mutate { $0.cloudKitCVVEnabled = newValue } }
+    func setHealthKitEnabled(_ isEnabled: Bool) {
+        healthKitEnabled = isEnabled
     }
 
-    var healthKitEnabled: Bool {
-        get { values.current.healthKitEnabled }
-        set { values.mutate { $0.healthKitEnabled = newValue } }
+    func setPinCodeEnabled(_ isEnabled: Bool) {
+        pinCodeEnabled = isEnabled
     }
 
-    var biometricEnabled: Bool {
-        get { values.current.biometricEnabled }
-        set { values.mutate { $0.biometricEnabled = newValue } }
+    func setBlurMinimizeEnabled(_ isEnabled: Bool) {
+        blurMinimizeEnabled = isEnabled
     }
 
-    var pinCodeEnabled: Bool {
-        get { values.current.pinCodeEnabled }
-        set { values.mutate { $0.pinCodeEnabled = newValue } }
+    func setFastEnter(_ isEnabled: Bool) {
+        fastEnter = isEnabled
     }
 
-    var blurMinimizeEnabled: Bool {
-        get { values.current.blurMinimizeEnabled }
-        set { values.mutate { $0.blurMinimizeEnabled = newValue } }
-    }
-
-    var fastEnter: Bool {
-        get { values.current.fastEnter }
-        set { values.mutate { $0.fastEnter = newValue } }
-    }
-
-    var appLockTimeout: TimeInterval {
-        get { values.current.appLockTimeout }
-        set { values.mutate { $0.appLockTimeout = newValue } }
-    }
-
-    var storedPINCode: String {
-        values.current.storedPINCode
-    }
-
-    var biometricChangeStates: [Bool] {
-        values.current.biometricChangeStates
+    func setAppLockTimeout(_ timeout: TimeInterval) {
+        appLockTimeout = timeout
     }
 
     func getPINCode() -> String {
@@ -93,12 +66,12 @@ final class MockSettingsService: SettingsServiceProtocol {
     }
 
     func setPINCode(pin: String) {
-        values.mutate { $0.storedPINCode = pin }
+        storedPINCode = pin
     }
 
-    func updatePINCode(oldPIN: String, newPIN: String) async -> Bool {
+    func updatePINCode(oldPIN: String, newPIN: String) -> Bool {
         guard oldPIN == storedPINCode else { return false }
-        setPINCode(pin: newPIN)
+        storedPINCode = newPIN
         return true
     }
 
@@ -106,10 +79,9 @@ final class MockSettingsService: SettingsServiceProtocol {
         !storedPINCode.isEmpty
     }
 
-    func biometricChange(_ newState: Bool) async {
-        values.mutate {
-            $0.biometricChangeStates.append(newState)
-            $0.biometricEnabled = newState
-        }
+    func biometricChange(_ newState: Bool) async -> Bool {
+        biometricChangeStates.append(newState)
+        biometricEnabled = newState
+        return true
     }
 }

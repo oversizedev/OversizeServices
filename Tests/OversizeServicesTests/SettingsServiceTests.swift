@@ -34,83 +34,74 @@ final class SettingsServiceTests {
     }
 
     @Test
-    func defaultValues() {
+    func defaultValues() async {
         let service = SettingsService()
 
-        #expect(service.notificationEnabled == false)
-        #expect(service.soundsEnabled == false)
-        #expect(service.vibrationEnabled)
-        #expect(service.cloudKitEnabled == false)
-        #expect(service.cloudKitCVVEnabled == false)
-        #expect(service.healthKitEnabled == false)
-        #expect(service.biometricEnabled == false)
-        #expect(service.pinCodeEnabled == false)
-        #expect(service.blurMinimizeEnabled == false)
-        #expect(service.fastEnter == false)
-        #expect(service.appLockTimeout == 60)
+        #expect(await service.notificationEnabled == false)
+        #expect(await service.soundsEnabled == false)
+        #expect(await service.vibrationEnabled)
+        #expect(await service.cloudKitEnabled == false)
+        #expect(await service.cloudKitCVVEnabled == false)
+        #expect(await service.healthKitEnabled == false)
+        #expect(await service.biometricEnabled == false)
+        #expect(await service.pinCodeEnabled == false)
+        #expect(await service.blurMinimizeEnabled == false)
+        #expect(await service.fastEnter == false)
+        #expect(await service.appLockTimeout == 60)
     }
 
     @Test
-    func settingsPersistAcrossInstances() {
+    func settingsPersistAcrossInstances() async {
         let service = SettingsService()
-        service.notificationEnabled = true
-        service.appLockTimeout = 120
+        await service.setNotificationEnabled(true)
+        await service.setSoundsEnabled(true)
+        await service.setVibrationEnabled(false)
+        await service.setCloudKitEnabled(true)
+        await service.setCloudKitCVVEnabled(true)
+        await service.setHealthKitEnabled(true)
+        await service.setPinCodeEnabled(true)
+        await service.setBlurMinimizeEnabled(true)
+        await service.setFastEnter(true)
+        await service.setAppLockTimeout(120)
 
         let restored = SettingsService()
 
-        #expect(restored.notificationEnabled)
-        #expect(restored.appLockTimeout == 120)
+        #expect(await restored.notificationEnabled)
+        #expect(await restored.soundsEnabled)
+        #expect(await restored.vibrationEnabled == false)
+        #expect(await restored.cloudKitEnabled)
+        #expect(await restored.cloudKitCVVEnabled)
+        #expect(await restored.healthKitEnabled)
+        #expect(await restored.pinCodeEnabled)
+        #expect(await restored.blurMinimizeEnabled)
+        #expect(await restored.fastEnter)
+        #expect(await restored.appLockTimeout == 120)
     }
 
-    @Test
-    func protocolWritesSecuritySettings() {
-        var service: SettingsServiceProtocol = SettingsService()
-        service.pinCodeEnabled = true
-        service.fastEnter = true
-
-        let restored = SettingsService()
-
-        #expect(restored.pinCodeEnabled)
-        #expect(restored.fastEnter)
-    }
-
-    @Test(.container)
-    @MainActor
-    func biometricChangeEnablesWhenAuthenticationSucceeds() async {
+    @Test(.container, arguments: [true, false])
+    func biometricChangeStoresStateWhenAuthenticationSucceeds(newState: Bool) async {
+        UserDefaults.standard.set(!newState, forKey: SettingsService.Keys.biometricEnabled)
         let biometricService = MockBiometricService(biometricType: .faceID, authenticationResult: true)
         Container.shared.biometricService.register { biometricService }
 
         let service = SettingsService()
-        await service.biometricChange(true)
+        let isChanged = await service.biometricChange(newState)
 
-        #expect(service.biometricEnabled)
-        #expect(biometricService.authenticatingReasons == ["Provide Face ID to enable"])
+        #expect(isChanged)
+        #expect(await service.biometricEnabled == newState)
+        #expect(biometricService.authenticatingReasons == ["Provide Face ID to \(newState ? "enable" : "disable")"])
     }
 
     @Test(.container)
-    @MainActor
     func biometricChangeKeepsStateWhenAuthenticationFails() async {
         let biometricService = MockBiometricService(biometricType: .touchID, authenticationResult: false)
         Container.shared.biometricService.register { biometricService }
 
         let service = SettingsService()
-        await service.biometricChange(true)
+        let isChanged = await service.biometricChange(true)
 
-        #expect(service.biometricEnabled == false)
+        #expect(isChanged == false)
+        #expect(await service.biometricEnabled == false)
         #expect(biometricService.authenticatingReasons == ["Provide Touch ID to enable"])
-    }
-
-    @Test(.container)
-    @MainActor
-    func biometricChangeUsesDisableReasonWhenTurningOff() async {
-        let biometricService = MockBiometricService(biometricType: .opticID, authenticationResult: true)
-        Container.shared.biometricService.register { biometricService }
-
-        let service = SettingsService()
-        service.biometricEnabled = true
-        await service.biometricChange(false)
-
-        #expect(service.biometricEnabled == false)
-        #expect(biometricService.authenticatingReasons == ["Provide Optic ID to disable"])
     }
 }
